@@ -394,6 +394,10 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 	if task.IssueID.Valid {
 		if issue, err := h.Queries.GetIssue(r.Context(), task.IssueID); err == nil {
 			resp.WorkspaceID = uuidToString(issue.WorkspaceID)
+			resp.IssueTitle = issue.Title
+			if issue.Description.Valid {
+				resp.IssueDescription = issue.Description.String
+			}
 			if ws, err := h.Queries.GetWorkspace(r.Context(), issue.WorkspaceID); err == nil && ws.Repos != nil {
 				var repos []RepoData
 				if json.Unmarshal(ws.Repos, &repos) == nil && len(repos) > 0 {
@@ -409,6 +413,25 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 			if comment, err := h.Queries.GetComment(r.Context(), task.TriggerCommentID); err == nil {
 				resp.TriggerCommentContent = comment.Content
 			}
+		}
+
+		// Fetch recent comment history so the agent has full conversational context.
+		wsUUID := parseUUID(resp.WorkspaceID)
+		if comments, err := h.Queries.ListComments(r.Context(), db.ListCommentsParams{
+			IssueID:     task.IssueID,
+			WorkspaceID: wsUUID,
+		}); err == nil && len(comments) > 1 {
+			start := 0
+			if len(comments) > 20 {
+				start = len(comments) - 20
+			}
+			recent := comments[start:]
+			var history strings.Builder
+			for _, c := range recent {
+				ts := c.CreatedAt.Time.Format("2006-01-02 15:04")
+				fmt.Fprintf(&history, "[%s @ %s]: %s\n\n", c.AuthorType, ts, c.Content)
+			}
+			resp.CommentHistory = history.String()
 		}
 
 		// Look up the prior session for this (agent, issue) pair so the daemon

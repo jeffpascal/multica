@@ -18,7 +18,15 @@ func BuildPrompt(task Task) string {
 	var b strings.Builder
 	b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
 	fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
-	fmt.Fprintf(&b, "Start by running `multica issue get %s --output json` to understand your task, then complete it.\n", task.IssueID)
+	if task.IssueTitle != "" {
+		fmt.Fprintf(&b, "## Issue Context\n**Title:** %s\n", task.IssueTitle)
+		if task.IssueDescription != "" {
+			fmt.Fprintf(&b, "**Description:**\n%s\n", task.IssueDescription)
+		}
+		b.WriteString("\nComplete this issue. Use `multica issue get` or `multica issue comment list` if you need additional details.\n")
+	} else {
+		fmt.Fprintf(&b, "Start by running `multica issue get %s --output json` to understand your task, then complete it.\n", task.IssueID)
+	}
 	return b.String()
 }
 
@@ -29,11 +37,22 @@ func buildCommentPrompt(task Task) string {
 	var b strings.Builder
 	b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
 	fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
+	if task.IssueTitle != "" {
+		fmt.Fprintf(&b, "## Issue Context\n**Title:** %s\n", task.IssueTitle)
+		if task.IssueDescription != "" {
+			fmt.Fprintf(&b, "**Description:**\n%s\n\n", task.IssueDescription)
+		}
+	}
+	if task.CommentHistory != "" {
+		b.WriteString("## Comment History\nHere are recent comments on this issue for context:\n\n")
+		b.WriteString(task.CommentHistory)
+		b.WriteString("\n")
+	}
 	if task.TriggerCommentContent != "" {
 		b.WriteString("A user left a comment that triggered this task. Here is their message:\n\n")
 		fmt.Fprintf(&b, "> %s\n\n", task.TriggerCommentContent)
 	}
-	fmt.Fprintf(&b, "Start by running `multica issue get %s --output json` to understand your task, then complete it.\n", task.IssueID)
+	b.WriteString("Complete this issue. Use `multica issue get` or `multica issue comment list` if you need additional details.\n")
 	return b.String()
 }
 

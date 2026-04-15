@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -279,6 +281,10 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	// Pass parentComment so that replies inherit mentions from the thread root.
 	h.enqueueMentionedAgentTasks(r.Context(), issue, comment, parentComment, authorType, authorID)
 
+	// Trigger plain-text @AgentName at start of comment (e.g. from CLI).
+	// This complements enqueueMentionedAgentTasks which handles rich-text mentions.
+	h.enqueuePlainTextMentionTask(r.Context(), issue, comment, authorType, authorID)
+
 	writeJSON(w, http.StatusCreated, resp)
 }
 
@@ -414,6 +420,69 @@ func (h *Handler) enqueueMentionedAgentTasks(ctx context.Context, issue db.Issue
 		if _, err := h.TaskService.EnqueueTaskForMention(ctx, issue, agentUUID, comment.ID); err != nil {
 			slog.Warn("enqueue mention agent task failed", "issue_id", uuidToString(issue.ID), "agent_id", m.ID, "error", err)
 		}
+	}
+}
+
+// plainTextMentionRe matches @AgentName at the very start of a comment.
+var plainTextMentionRe = regexp.MustCompile(`^@([\w-]+)`)
+
+// enqueuePlainTextMentionTask detects plain-text @AgentName at the start of a
+// comment (typically from CLI) and enqueues a task for that agent regardless of
+// issue status. This complements enqueueMentionedAgentTasks which handles
+// rich-text mention links from the frontend.
+func (h *Handler) enqueuePlainTextMentionTask(ctx context.Context, issue db.Issue, comment db.Comment, authorType, authorID string) {
+	if authorType != "member" {
+		return
+	}
+	content := strings.TrimSpace(comment.Content)
+	// Skip rich-text mentions (already handled by enqueueMentionedAgentTasks).
+	if strings.HasPrefix(content, "[@") || strings.HasPrefix(content, "[") {
+		return
+	}
+	match := plainTextMentionRe.FindStringSubmatch(content)
+	if match == nil {
+		return
+	}
+	agentName := match[1]
+
+	agents, err := h.Queries.ListAgents(ctx, issue.WorkspaceID)
+	if err != nil {
+		return
+	}
+	var target *db.Agent
+	for i, a := range agents {
+		if strings.EqualFold(a.Name, agentName) {
+			target = &agents[i]
+			break
+		}
+	}
+	if target == nil || !target.RuntimeID.Valid || target.ArchivedAt.Valid {
+		return
+	}
+	// Prevent self-trigger.
+	if authorType == "agent" && authorID == uuidToString(target.ID) {
+		return
+	}
+	// Private agent: only owner or admin can mention.
+	if target.Visibility == "private" {
+		isOwner := uuidToString(target.OwnerID) == authorID
+		if !isOwner {
+			member, err := h.getWorkspaceMember(ctx, authorID, uuidToString(issue.WorkspaceID))
+			if err != nil || !roleAllowed(member.Role, "owner", "admin") {
+				return
+			}
+		}
+	}
+	// Dedup: skip if already pending (rich-text path may have already enqueued).
+	hasPending, err := h.Queries.HasPendingTaskForIssueAndAgent(ctx, db.HasPendingTaskForIssueAndAgentParams{
+		IssueID: issue.ID,
+		AgentID: target.ID,
+	})
+	if err != nil || hasPending {
+		return
+	}
+	if _, err := h.TaskService.EnqueueTaskForMention(ctx, issue, target.ID, comment.ID); err != nil {
+		slog.Warn("enqueue plain-text mention task failed", "issue_id", uuidToString(issue.ID), "agent_name", agentName, "error", err)
 	}
 }
 

@@ -34,8 +34,11 @@ type Task struct {
 	PriorWorkDir     string     `json:"prior_work_dir,omitempty"`     // work_dir from a previous task on this issue
 	TriggerCommentID      string     `json:"trigger_comment_id,omitempty"`      // comment that triggered this task
 	TriggerCommentContent string     `json:"trigger_comment_content,omitempty"` // content of the triggering comment
+	CommentHistory        string     `json:"comment_history,omitempty"`         // recent comments for context
 	ChatSessionID         string     `json:"chat_session_id,omitempty"`         // non-empty for chat tasks
 	ChatMessage           string     `json:"chat_message,omitempty"`            // user message content for chat tasks
+	IssueTitle            string     `json:"issue_title,omitempty"`
+	IssueDescription      string     `json:"issue_description,omitempty"`
 }
 
 // AgentData holds agent details returned by the claim endpoint.
