@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import { Instrument_Serif, Noto_Serif_SC } from "next/font/google";
+import { Instrument_Serif } from "next/font/google";
 import { LocaleProvider } from "@/features/landing/i18n";
 import type { Locale } from "@/features/landing/i18n";
 
@@ -9,11 +9,8 @@ const instrumentSerif = Instrument_Serif({
   variable: "--font-serif",
 });
 
-const notoSerifSC = Noto_Serif_SC({
-  subsets: ["latin"],
-  weight: "400",
-  variable: "--font-serif-zh",
-});
+// Noto Serif SC removed: Google Fonts CDN unreachable inside Docker build on macOS.
+// Chinese serif falls back to system serif via CSS variable set inline.
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -67,7 +64,7 @@ export default async function LandingLayout({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <div className={`${instrumentSerif.variable} ${notoSerifSC.variable} h-full overflow-x-hidden overflow-y-auto bg-white`}>
+      <div className={`${instrumentSerif.variable} h-full overflow-x-hidden overflow-y-auto bg-white`} style={{"--font-serif-zh": "'Noto Serif SC', 'Songti SC', serif"} as React.CSSProperties}>
         <LocaleProvider initialLocale={initialLocale}>{children}</LocaleProvider>
       </div>
     </>

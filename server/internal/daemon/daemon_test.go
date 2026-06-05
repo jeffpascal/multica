@@ -64,11 +64,37 @@ func TestBuildPromptNoIssueDetails(t *testing.T) {
 		Agent:   &AgentData{Name: "Test"},
 	})
 
-	// Prompt should not contain issue title/description (agent fetches via CLI).
-	for _, absent := range []string{"**Issue:**", "**Summary:**"} {
-		if strings.Contains(prompt, absent) {
-			t.Fatalf("prompt should NOT contain %q — agent fetches details via CLI", absent)
+	// When no title/description provided, prompt should fall back to CLI hint.
+	if !strings.Contains(prompt, "multica issue get") {
+		t.Fatal("prompt missing CLI fallback when no issue context embedded")
+	}
+	if strings.Contains(prompt, "## Issue Context") {
+		t.Fatal("prompt should NOT contain issue context section when title is empty")
+	}
+}
+
+func TestBuildPromptEmbeddedIssueContext(t *testing.T) {
+	t.Parallel()
+
+	prompt := BuildPrompt(Task{
+		IssueID:          "test-id",
+		IssueTitle:       "Fix login bug",
+		IssueDescription: "Users cannot log in when using SSO.",
+		Agent:            &AgentData{Name: "Test"},
+	})
+
+	for _, want := range []string{
+		"## Issue Context",
+		"**Title:** Fix login bug",
+		"Users cannot log in when using SSO.",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q", want)
 		}
+	}
+	// Should NOT contain the old "Start by running" fallback.
+	if strings.Contains(prompt, "Start by running") {
+		t.Fatal("prompt should not contain CLI-first fallback when issue context is embedded")
 	}
 }
 
@@ -97,9 +123,9 @@ func TestBuildPromptCommentTriggered(t *testing.T) {
 		}
 	}
 
-	// Should still contain CLI hint for fetching issue context.
-	if !strings.Contains(prompt, "multica issue get") {
-		t.Fatal("prompt missing CLI hint for issue context")
+	// Should contain CLI hint for additional details.
+	if !strings.Contains(prompt, "multica issue") {
+		t.Fatal("prompt missing CLI hint")
 	}
 }
 
@@ -114,7 +140,7 @@ func TestBuildPromptCommentTriggeredNoContent(t *testing.T) {
 		Agent:            &AgentData{Name: "Test"},
 	})
 
-	if !strings.Contains(prompt, "multica issue get") {
+	if !strings.Contains(prompt, "multica issue") {
 		t.Fatal("prompt missing CLI hint")
 	}
 }
